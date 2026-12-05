@@ -216,4 +216,44 @@ app.get('/api/applications', auth, wrap((req, res) => {
   res.json(rows.map(decorate));
 }));
 
+app.post('/api/applications', applicant, upload.array('documents', 8), wrap((req, res) => {
+  const b = req.body;
+  const type = ['standard', 'fast_track', 'renewal'].includes(b.type) ? b.type : 'standard';
+  if (FIELDS.some(f => !b[f]?.trim())) return fail(res, 400, 'Brand, category, facility, blend sheet and payment receipt number are required');
+  if (type === 'fast_track') {
+    if (b.declaration !== 'true') return fail(res, 400, 'Fast-track needs the declaration of no change');
+    if (!activeCert(req.user.id)) return fail(res, 400, 'Fast-track is only for holders of a valid certificate');
+  }
+  let renews = null;
+  if (type === 'renewal') {
+    const c = get('SELECT * FROM certificates WHERE id=? AND user_id=?', b.renews_certificate_id, req.user.id);
+    if (!c) return fail(res, 400, 'Choose the certificate you are renewing');
+    if (certView(c).days_left > 90) return fail(res, 400, 'Renewal opens 3 months before expiry');
+    renews = c.id;
+  }
+  const t = now();
+  const r = run(`INSERT INTO applications (user_id,type,brand,category,facility,blend_sheet,receipt_no,declaration,fast_requested,renews_certificate_id,status,clock_start,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, req.user.id, type, b.brand, b.category, b.facility, b.blend_sheet, b.receipt_no,
+    b.declaration === 'true' ? 1 : 0, type === 'fast_track' ? 1 : 0, renews, 'submitted', t, t, t);
+  saveDocs(r.lastInsertRowid, req.files);
+  log(r.lastInsertRowid, `Application submitted (${type.replace('_', '-')}). Processing clock started.`, req.user.name, 1);
+  res.json({ id: r.lastInsertRowid });
+}));
+
+app.get('/api/applications/:id', auth, wrap((req, res) => {
+  const a = loadApp(req, res); if (!a) return;
+  const assessments = all('SELECT * FROM assessments WHERE application_id=? ORDER BY id', a.id);
+  const certRow = get('SELECT * FROM certificates WHERE application_id=?', a.id);
+  const cert = certRow && certView(certRow);
+  res.json({
+    ...decorate(a),
+    steps: buildSteps(a, assessments, cert),
+    documents: all('SELECT id, original, uploaded_at FROM documents WHERE application_id=?', a.id),
+    events: all('SELECT * FROM events WHERE application_id=? ORDER BY id DESC', a.id),
+    assessments,
+    certificate: cert,
+    appeals: all('SELECT * FROM appeals WHERE application_id=? ORDER BY id DESC', a.id),
+  });
+}));
+
 app.listen(PORT, () => console.log(`Lion Logo API on http://localhost:${PORT}`));
