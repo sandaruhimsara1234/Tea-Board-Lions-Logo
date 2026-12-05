@@ -55,3 +55,12 @@ try { db.exec('ALTER TABLE events ADD COLUMN step INTEGER'); } catch { /* column
 const get = (sql, ...p) => db.prepare(sql).get(...p);
 const all = (sql, ...p) => db.prepare(sql).all(...p);
 const run = (sql, ...p) => db.prepare(sql).run(...p);
+
+const now = () => new Date().toISOString();
+const seedUser = (name, email, pw, role, company) => {
+  if (!get('SELECT id FROM users WHERE email=?', email))
+    run('INSERT INTO users (name,email,password_hash,role,company,created_at) VALUES (?,?,?,?,?,?)',
+      name, email, bcrypt.hashSync(pw, 10), role, company, now());
+};
+seedUser('Lion Logo Unit', 'admin@sltb.lk', 'Admin@123', 'admin', 'Sri Lanka Tea Board');
+seedUser('Demo Applicant', 'user@example.com', 'User@123', 'user', 'Ceylon Leaf Exports (Pvt) Ltd');
