@@ -36,4 +36,22 @@ CREATE TABLE IF NOT EXISTS documents (
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY, application_id INTEGER NOT NULL REFERENCES applications(id),
   text TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS assessments (
+  id INTEGER PRIMARY KEY, application_id INTEGER NOT NULL REFERENCES applications(id),
+  kind TEXT NOT NULL, result TEXT NOT NULL, notes TEXT, recorded_by TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS certificates (
+  id INTEGER PRIMARY KEY, application_id INTEGER NOT NULL REFERENCES applications(id),
+  user_id INTEGER NOT NULL REFERENCES users(id), number TEXT UNIQUE NOT NULL, qr_token TEXT UNIQUE NOT NULL,
+  issued_at TEXT NOT NULL, expires_at TEXT NOT NULL, status TEXT NOT NULL, status_reason TEXT);
+CREATE TABLE IF NOT EXISTS nonconformities (
+  id INTEGER PRIMARY KEY, certificate_id INTEGER NOT NULL REFERENCES certificates(id),
+  description TEXT NOT NULL, due_date TEXT NOT NULL, status TEXT NOT NULL, response TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS appeals (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+  application_id INTEGER, certificate_id INTEGER, reason TEXT NOT NULL,
+  status TEXT NOT NULL, decision TEXT, created_at TEXT NOT NULL);
 `);
+try { db.exec('ALTER TABLE events ADD COLUMN step INTEGER'); } catch { /* column exists */ }
+const get = (sql, ...p) => db.prepare(sql).get(...p);
+const all = (sql, ...p) => db.prepare(sql).all(...p);
+const run = (sql, ...p) => db.prepare(sql).run(...p);
