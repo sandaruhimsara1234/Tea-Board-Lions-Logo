@@ -238,7 +238,69 @@ export function Profile() {
   );
 }
 
-export function NewApplication() { return null; }
+function ApplicationForm({ initial = {}, onSubmit, submitLabel, lockType, certs = [] }) {
+  const [f, setF] = useState({ type: 'standard', brand: '', category: '', facility: '', blend_sheet: '', receipt_no: '', declaration: false, renews_certificate_id: '', ...initial });
+  const [files, setFiles] = useState([]);
+  const [err, setErr] = useState('');
+  const set = k => e => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+  const submit = async e => {
+    e.preventDefault(); setErr('');
+    const fd = new FormData();
+    Object.entries(f).forEach(([k, v]) => fd.append(k, v));
+    files.forEach(x => fd.append('documents', x));
+    try { await onSubmit(fd); } catch (x) { setErr(x.message); }
+  };
+  return (
+    <form className="card form" onSubmit={submit}>
+      {!lockType && (
+        <Field label="Application route">
+          <select value={f.type} onChange={set('type')}>
+            <option value="standard">Standard: new applicant or first brand</option>
+            <option value="fast_track">Fast-track: existing holder, same facility, no changes</option>
+            <option value="renewal">Renewal: certificate expires within 3 months</option>
+          </select>
+        </Field>
+      )}
+      {f.type === 'fast_track' && (
+        <label className="check"><input type="checkbox" checked={f.declaration} onChange={set('declaration')} />
+          I declare there is no change to the facility and I have no open nonconformities.</label>
+      )}
+      {f.type === 'renewal' && (
+        <Field label="Certificate to renew">
+          <select required value={f.renews_certificate_id} onChange={set('renews_certificate_id')}>
+            <option value="">Choose a certificate</option>
+            {certs.map(c => <option key={c.id} value={c.id}>{c.number} · {c.brand} · expires {fmt(c.expires_at)}</option>)}
+          </select>
+        </Field>
+      )}
+      <div className="grid2">
+        <Field label="Brand name"><input required value={f.brand} onChange={set('brand')} /></Field>
+        <Field label="Product category"><input required value={f.category} onChange={set('category')} placeholder="e.g. Black tea, BOP" /></Field>
+        <Field label="Packing house / facility"><input required value={f.facility} onChange={set('facility')} /></Field>
+        <Field label="Payment receipt number"><input required value={f.receipt_no} onChange={set('receipt_no')} /></Field>
+      </div>
+      <Field label="Blend sheet"><textarea required rows={4} value={f.blend_sheet} onChange={set('blend_sheet')} placeholder="Components, grades and proportions" /></Field>
+      <div className="field"><span>Supporting documents (up to 8 files, 10 MB each)</span><FileDrop files={files} onChange={setFiles} /></div>
+      <Err>{err}</Err>
+      <button className="primary">{submitLabel}</button>
+    </form>
+  );
+}
+export function NewApplication() {
+  const nav = useNavigate();
+  const [q] = useSearchParams();
+  const renew = q.get('renew');
+  const [certs] = useLoad(() => api.get('/certificates'));
+  return (
+    <>
+      <header className="page-head"><h1>New application</h1></header>
+      <p className="muted lead">The processing clock starts when you submit a complete application. Target: 22 working days, or 10 on the fast-track.</p>
+      <ApplicationForm certs={certs || []} initial={renew ? { type: 'renewal', renews_certificate_id: renew } : {}} submitLabel="Submit application"
+        onSubmit={async fd => nav(`/applications/${(await api.post('/applications', fd)).id}`)} />
+    </>
+  );
+}
+
 export function ApplicationDetail() { return null; }
 export function Certificates() { return null; }
 export function Appeals() { return null; }
