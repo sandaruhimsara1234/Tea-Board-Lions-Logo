@@ -256,4 +256,23 @@ app.get('/api/applications/:id', auth, wrap((req, res) => {
   });
 }));
 
+app.put('/api/applications/:id', applicant, upload.array('documents', 8), wrap((req, res) => {
+  const a = loadApp(req, res); if (!a) return;
+  if (a.status !== 'returned') return fail(res, 400, 'Only returned applications can be resubmitted');
+  if (FIELDS.some(f => !req.body[f]?.trim())) return fail(res, 400, 'All fields are required');
+  run(`UPDATE applications SET brand=?,category=?,facility=?,blend_sheet=?,receipt_no=?,return_reason=NULL,clock_start=? WHERE id=?`,
+    ...FIELDS.map(f => req.body[f]), now(), a.id);
+  setStatus(a.id, 'submitted');
+  saveDocs(a.id, req.files);
+  log(a.id, 'Application resubmitted. Processing clock restarted.', req.user.name, 1);
+  res.json({ ok: true });
+}));
+
+app.get('/api/documents/:id', auth, wrap((req, res) => {
+  const d = get('SELECT d.*, a.user_id FROM documents d JOIN applications a ON a.id=d.application_id WHERE d.id=?', req.params.id);
+  if (!d) return fail(res, 404, 'Document not found');
+  if (req.user.role === 'user' && d.user_id !== req.user.id) return fail(res, 403, 'Not your document');
+  res.download(path.join(dir, 'uploads', d.filename), d.original);
+}));
+
 app.listen(PORT, () => console.log(`Lion Logo API on http://localhost:${PORT}`));
