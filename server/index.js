@@ -65,6 +65,26 @@ const seedUser = (name, email, pw, role, company) => {
 seedUser('Lion Logo Unit', 'admin@sltb.lk', 'Admin@123', 'admin', 'Sri Lanka Tea Board');
 seedUser('Demo Applicant', 'user@example.com', 'User@123', 'user', 'Ceylon Leaf Exports (Pvt) Ltd');
 
+// ───────────────────── Working-day clock (flowchart targets) ─────────────────────
+// Cumulative working-day deadline for the stage an application is currently waiting in.
+const STAGE_DAYS = {
+  standard: { submitted: 5, assessment: 12, report: 15, decision: 20, approved: 22 },
+  fast: { submitted: 2, assessment: 7, report: 8, decision: 9, approved: 10 },
+};
+function addWorkingDays(start, n) {
+  const d = new Date(start);
+  while (n > 0) { d.setUTCDate(d.getUTCDate() + 1); if (![0, 6].includes(d.getUTCDay())) n--; }
+  return d;
+}
+function decorate(a) {
+  const fast = a.fast_track || (a.status === 'submitted' && a.fast_requested);
+  const days = (fast ? STAGE_DAYS.fast : STAGE_DAYS.standard)[a.status];
+  a.target_days = a.fast_track || a.fast_requested ? 10 : 22;
+  a.due_date = days ? addWorkingDays(a.clock_start, days).toISOString() : null;
+  a.overdue = !!(a.due_date && new Date(a.due_date) < new Date());
+  return a;
+}
+
 // ───────────────────────── Middleware ─────────────────────────
 const app = express();
 app.use(cors());
