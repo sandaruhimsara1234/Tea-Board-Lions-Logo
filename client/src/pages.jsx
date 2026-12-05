@@ -160,6 +160,52 @@ export function Dashboard() {
   );
 }
 
+// ───────────── application form (new + resubmit) ─────────────
+const MAX_FILES = 8, MAX_MB = 10;
+const fileSize = b => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`);
+function FileDrop({ files, onChange }) {
+  const [drag, setDrag] = useState(false);
+  const [msg, setMsg] = useState('');
+  const input = useRef(null);
+  const add = list => {
+    const next = [...files], problems = [];
+    for (const f of list) {
+      if (f.size > MAX_MB * 1048576) problems.push(`${f.name} is over ${MAX_MB} MB`);
+      else if (next.length >= MAX_FILES) problems.push(`Only ${MAX_FILES} files are allowed`);
+      else if (!next.some(x => x.name === f.name && x.size === f.size)) next.push(f);
+    }
+    setMsg([...new Set(problems)].join('. '));
+    onChange(next);
+  };
+  const open = () => input.current.click();
+  return (
+    <div className="filedrop">
+      <div className={`dropzone ${drag ? 'drag' : ''}`} role="button" tabIndex={0} onClick={open}
+        onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), open())}
+        onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+        onDrop={e => { e.preventDefault(); setDrag(false); add([...e.dataTransfer.files]); }}>
+        <input ref={input} type="file" multiple hidden onChange={e => { add([...e.target.files]); e.target.value = ''; }} />
+        <Icon name="upload" size={40} />
+        <b>Choose a file or drag &amp; drop it here.</b>
+        <small>Up to {MAX_FILES} files, {MAX_MB} MB each.</small>
+        <span className="browse">Browse files</span>
+      </div>
+      <Err>{msg}</Err>
+      {files.length > 0 && (
+        <ul className="filelist">
+          {files.map(f => (
+            <li key={f.name + f.size}>
+              <span className="ftype">{(f.name.split('.').pop() || 'file').slice(0, 4).toUpperCase()}</span>
+              <div><b>{f.name}</b><small>{fileSize(f.size)} · Ready to upload</small></div>
+              <button type="button" className="icon-btn" aria-label={`Remove ${f.name}`} onClick={() => onChange(files.filter(x => x !== f))}><Icon name="x" size={16} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function NewApplication() { return null; }
 export function ApplicationDetail() { return null; }
 export function Certificates() { return null; }
