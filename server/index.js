@@ -85,6 +85,71 @@ function decorate(a) {
   return a;
 }
 
+// ───────────────────── Flowchart steps 1–10 (shown to admin and applicant) ─────────────────────
+const STEP_DEFS = [
+  [1, 'Application Submission', 'Applicant → Lion Logo Unit'],
+  [2, 'Compliance Review', 'Lion Logo Unit'],
+  [3, 'Facility Visit', 'Warehouse & GMP Inspection Team'],
+  [4, 'Sampling', 'Tea Inspectorate'],
+  [5, 'Tasting & Laboratory Check', 'Tea Tasting Panel · Analytical Laboratory'],
+  [6, 'Committee Report', 'Lion Logo Unit (Secretariat)'],
+  [7, 'Committee Decision', 'Certification Committee'],
+  [8, 'Agreement & Certificate', 'Lion Logo Unit / Applicant'],
+  [9, 'Surveillance', 'Lion Logo Unit · Tea Inspectorate · Tasting Panel · Laboratory'],
+  [10, 'Records & Traceability', 'Lion Logo Unit · Tea Value Chain System'],
+];
+const STEP_DUE = {
+  standard: { 1: 2, 2: 5, 3: 12, 4: 12, 5: 12, 6: 15, 7: 20, 8: 22 },
+  fast: { 1: 1, 2: 2, 4: 7, 5: 7, 6: 8, 7: 9, 8: 10 },
+};
+const KIND_OF = { 3: 'facility', 4: 'sampling', 5: 'tasting' };
+// state: done | current | pending | skipped | returned | stopped
+function buildSteps(a, assessments, cert) {
+  const o = { submitted: 0, returned: 0, assessment: 1, report: 2, decision: 3, approved: 4, rejected: 4, certified: 5 }[a.status];
+  const rejected = a.status === 'rejected';
+  const table = a.fast_track || a.fast_requested ? STEP_DUE.fast : STEP_DUE.standard;
+  return STEP_DEFS.map(([n, title, who]) => {
+    let state = 'pending', note = '';
+    const ass = assessments.find(x => x.kind === KIND_OF[n]);
+    if (n === 1) state = 'done';
+    else if (n === 2) { state = o === 0 ? (a.status === 'returned' ? 'returned' : 'current') : 'done'; if (a.status === 'returned') note = `Returned: ${a.return_reason}. Applicant must resubmit.`; }
+    else if (n <= 5) {
+      if (n === 3 && a.fast_track) { state = 'skipped'; note = 'Fast-track: facility visit not required'; }
+      else if (o === 0) state = 'pending';
+      else if (ass) { state = 'done'; note = `${ass.result.toUpperCase()}${ass.notes ? ' · ' + ass.notes : ''}`; }
+      else state = o === 1 ? 'current' : 'done';
+    }
+    else if (n === 6) state = o === 2 ? 'current' : o > 2 ? 'done' : 'pending';
+    else if (n === 7) { state = o === 3 ? 'current' : o > 3 ? (rejected ? 'stopped' : 'done') : 'pending'; if (rejected) note = `Not approved: ${a.decision_reason}`; }
+    else if (rejected) { state = 'skipped'; note = 'Not reached: application not approved'; }
+    else if (n === 8) {
+      if (a.status === 'approved') { state = 'current'; note = a.agreement_signed ? 'Agreement signed. Certificate being issued.' : 'Waiting for the applicant to sign the agreement and settle the fee.'; }
+      else if (cert) { state = 'done'; note = `Certificate ${cert.number}, valid until ${cert.expires_at.slice(0, 10)}`; }
+    }
+    else if (n === 10 && cert) { state = 'done'; note = 'Registry entry and QR code created'; }
+    else if (n === 9 && cert) {
+      const open = cert.nonconformities.filter(x => x.status !== 'closed').length;
+      if (['suspended', 'cancelled'].includes(cert.status)) { state = 'stopped'; note = `Certificate ${cert.status}${cert.status_reason ? ': ' + cert.status_reason : ''}`; }
+      else { state = 'current'; note = open ? `${open} nonconformity(ies) open: corrective action required` : 'Certificate active. Risk-based surveillance applies.'; }
+    }
+    const days = table[n];
+    const done_at = state === 'done' ? get('SELECT created_at FROM events WHERE application_id=? AND step=? ORDER BY id DESC', a.id, n)?.created_at || null : null;
+    return { n, title, who, state, note, done_at,
+      due: days && state !== 'skipped' ? addWorkingDays(a.clock_start, days).toISOString() : null };
+  });
+}
+const certView = c => {
+  const expired = c.status === 'active' && new Date(c.expires_at) < new Date();
+  return { ...c, status: expired ? 'expired' : c.status,
+    days_left: Math.ceil((new Date(c.expires_at) - new Date()) / 864e5),
+    nonconformities: all('SELECT * FROM nonconformities WHERE certificate_id=? ORDER BY id DESC', c.id) };
+};
+const activeCert = userId => get(`SELECT * FROM certificates WHERE user_id=? AND status='active' AND expires_at>?`, userId, now());
+const log = (appId, text, actor, step = null) =>
+  run('INSERT INTO events (application_id,text,actor,created_at,step) VALUES (?,?,?,?,?)', appId, text, actor, now(), step);
+const setStatus = (id, status, extra = '', ...p) =>
+  run(`UPDATE applications SET status=?, updated_at=? ${extra} WHERE id=?`, status, now(), ...p, id);
+
 // ───────────────────────── Middleware ─────────────────────────
 const app = express();
 app.use(cors());
