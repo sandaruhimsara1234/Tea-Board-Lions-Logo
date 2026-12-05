@@ -206,9 +206,40 @@ function FileDrop({ files, onChange }) {
   );
 }
 
+export function Profile() {
+  const { user, setUser, signOut } = useAuth();
+  const nav = useNavigate();
+  const [name, setName] = useState(user.name);
+  const [company, setCompany] = useState(user.company || '');
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const save = async e => {
+    e.preventDefault(); setErr(''); setMsg('');
+    try { setUser(await api.patch('/me', { name, company })); setMsg('Profile saved'); } catch (x) { setErr(x.message); }
+  };
+  return (
+    <Card title="My profile" tone="profile-card">
+      <div className="profile-head">
+        <span className="avatar">{user.name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase()}</span>
+        <div><b>{user.name}</b><small className="muted">{user.role === 'admin' ? 'Administrator' : 'Applicant'} · member since {fmt(user.created_at)}</small></div>
+      </div>
+      <form onSubmit={save} className="profile-form">
+        <Field label="Full name"><input required value={name} onChange={e => setName(e.target.value)} /></Field>
+        {user.role === 'user' && <Field label="Company"><input value={company} onChange={e => setCompany(e.target.value)} /></Field>}
+        <Field label="Email"><input value={user.email} disabled /></Field>
+        <Err>{err}</Err>
+        {msg && <p className="ok" role="status">{msg}</p>}
+        <div className="profile-actions">
+          <button className="primary">Save changes</button>
+          <button type="button" className="danger" onClick={() => { signOut(); nav('/login'); }}>Sign out</button>
+        </div>
+      </form>
+    </Card>
+  );
+}
+
 export function NewApplication() { return null; }
 export function ApplicationDetail() { return null; }
 export function Certificates() { return null; }
 export function Appeals() { return null; }
 export function Verify() { return null; }
-export function Profile() { return null; }
