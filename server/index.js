@@ -64,3 +64,22 @@ const seedUser = (name, email, pw, role, company) => {
 };
 seedUser('Lion Logo Unit', 'admin@sltb.lk', 'Admin@123', 'admin', 'Sri Lanka Tea Board');
 seedUser('Demo Applicant', 'user@example.com', 'User@123', 'user', 'Ceylon Leaf Exports (Pvt) Ltd');
+
+// ───────────────────────── Middleware ─────────────────────────
+const app = express();
+app.use(cors());
+app.use(express.json());
+const upload = multer({ dest: path.join(dir, 'uploads'), limits: { fileSize: 10 * 1024 * 1024 } });
+const wrap = fn => (req, res) => { try { fn(req, res); } catch (e) { console.error(e); res.status(500).json({ error: 'Server error' }); } };
+const fail = (res, code, error) => res.status(code).json({ error });
+
+const auth = (req, res, next) => {
+  try {
+    const t = (req.headers.authorization || '').replace('Bearer ', '');
+    req.user = jwt.verify(t, SECRET);
+    next();
+  } catch { fail(res, 401, 'Please sign in'); }
+};
+const only = role => (req, res, next) => (req.user.role === role ? next() : fail(res, 403, 'Not allowed for your role'));
+const admin = [auth, only('admin')];
+const applicant = [auth, only('user')];
