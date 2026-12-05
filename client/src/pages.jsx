@@ -29,6 +29,10 @@ const Badge = ({ s }) => <span className={`badge ${s}`}>{STATUS[s] || s}</span>;
 const Field = ({ label, children }) => <label className="field"><span>{label}</span>{children}</label>;
 const Card = ({ title, children, tone }) => <section className={`card ${tone || ''}`}>{title && <h2>{title}</h2>}{children}</section>;
 const Wrap = ({ inline, title, children }) => (inline ? <div className="pform-block">{children}</div> : <Card title={title}>{children}</Card>);
+function Due({ a }) {
+  if (!a.due_date) return <span className="muted">—</span>;
+  return <span className={a.overdue ? 'overdue' : ''}>{fmt(a.due_date)}{a.overdue && ' · overdue'}</span>;
+}
 
 // ───────────── auth screens ─────────────
 const SLIDES = ['/slides/1.jpg', '/slides/2.jpg', '/slides/3.jpg'];
@@ -98,7 +102,64 @@ export function Register() {
   );
 }
 
-export function Dashboard() { return <p className="muted">Dashboard loading...</p>; }
+// ───────────── dashboard ─────────────
+export function Dashboard() {
+  const { user } = useAuth();
+  const nav = useNavigate();
+  const admin = user.role === 'admin';
+  const [filter, setFilter] = useState('');
+  const [apps, , e1] = useLoad(() => api.get('/applications' + (filter ? `?status=${filter}` : '')), [filter], 5000);
+  const [stats] = useLoad(() => (admin ? api.get('/admin/stats') : Promise.resolve(null)), [admin], 5000);
+  return (
+    <>
+      <header className="page-head">
+        <h1>{admin ? 'Applications' : 'My applications'}</h1>
+        {!admin && <Link className="btn primary" to="/applications/new">New application</Link>}
+      </header>
+      {stats && (
+        <div className="tiles">
+          <div><b>{stats.total}</b><span>applications</span></div>
+          <div className={stats.overdue ? 'alert' : ''}><b>{stats.overdue}</b><span>past target date</span></div>
+          <div><b>{stats.activeCertificates}</b><span>active certificates</span></div>
+          <div><b>{stats.openNonconformities}</b><span>open nonconformities</span></div>
+          <div><b>{stats.pendingAppeals}</b><span>appeals to decide</span></div>
+        </div>
+      )}
+      {admin && (
+        <div className="filter">
+          <Field label="Show">
+            <select value={filter} onChange={e => setFilter(e.target.value)}>
+              <option value="">All statuses</option>
+              {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </Field>
+        </div>
+      )}
+      {!apps ? <Loading error={e1} /> : apps.length === 0 ? (
+        <Card><p>{admin ? 'No applications match this filter.' : 'You have no applications yet. Start one to begin certification.'}</p></Card>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Ref</th><th>Brand</th>{admin && <th>Applicant</th>}<th>Route</th><th>Status</th><th>Target date</th></tr></thead>
+            <tbody>
+              {[...apps].sort((x, y) => x.id - y.id).map(a => (
+                <tr key={a.id} className="clickable" onClick={() => nav(`/applications/${a.id}`)}>
+                  <td><Link to={`/applications/${a.id}`} onClick={e => e.stopPropagation()}>#{a.id}</Link></td>
+                  <td>{a.brand}</td>
+                  {admin && <td>{a.company || a.owner_name}</td>}
+                  <td>{TYPE[a.type]}{a.fast_track ? ' (confirmed)' : ''}</td>
+                  <td><Badge s={a.status} /></td>
+                  <td><Due a={a} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function NewApplication() { return null; }
 export function ApplicationDetail() { return null; }
 export function Certificates() { return null; }
