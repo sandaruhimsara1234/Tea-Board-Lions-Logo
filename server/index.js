@@ -169,6 +169,13 @@ const only = role => (req, res, next) => (req.user.role === role ? next() : fail
 const admin = [auth, only('admin')];
 const applicant = [auth, only('user')];
 
+function loadApp(req, res) {
+  const a = get(`SELECT a.*, u.name AS owner_name, u.company FROM applications a JOIN users u ON u.id=a.user_id WHERE a.id=?`, req.params.id);
+  if (!a) { fail(res, 404, 'Application not found'); return null; }
+  if (req.user.role === 'user' && a.user_id !== req.user.id) { fail(res, 403, 'Not your application'); return null; }
+  return a;
+}
+
 // ───────────────────────── Auth ─────────────────────────
 const token = u => jwt.sign({ id: u.id, role: u.role, name: u.name }, SECRET, { expiresIn: '8h' });
 const publicUser = u => ({ id: u.id, name: u.name, email: u.email, role: u.role, company: u.company, created_at: u.created_at });
@@ -193,6 +200,20 @@ app.patch('/api/me', auth, wrap((req, res) => {
   if (!name) return fail(res, 400, 'Name is required');
   run('UPDATE users SET name=?, company=? WHERE id=?', name, String(req.body.company || '').trim(), req.user.id);
   res.json(publicUser(get('SELECT * FROM users WHERE id=?', req.user.id)));
+}));
+
+// ───────────────────────── Applications (applicant) ─────────────────────────
+const FIELDS = ['brand', 'category', 'facility', 'blend_sheet', 'receipt_no'];
+const saveDocs = (appId, files = []) => files.forEach(f =>
+  run('INSERT INTO documents (application_id,filename,original,uploaded_at) VALUES (?,?,?,?)', appId, f.filename, f.originalname, now()));
+
+app.get('/api/applications', auth, wrap((req, res) => {
+  const where = [], p = [];
+  if (req.user.role === 'user') { where.push('a.user_id=?'); p.push(req.user.id); }
+  if (req.query.status) { where.push('a.status=?'); p.push(req.query.status); }
+  const rows = all(`SELECT a.*, u.name AS owner_name, u.company FROM applications a JOIN users u ON u.id=a.user_id
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY a.id DESC`, ...p);
+  res.json(rows.map(decorate));
 }));
 
 app.listen(PORT, () => console.log(`Lion Logo API on http://localhost:${PORT}`));
