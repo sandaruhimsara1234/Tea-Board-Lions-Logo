@@ -83,3 +83,31 @@ const auth = (req, res, next) => {
 const only = role => (req, res, next) => (req.user.role === role ? next() : fail(res, 403, 'Not allowed for your role'));
 const admin = [auth, only('admin')];
 const applicant = [auth, only('user')];
+
+// ───────────────────────── Auth ─────────────────────────
+const token = u => jwt.sign({ id: u.id, role: u.role, name: u.name }, SECRET, { expiresIn: '8h' });
+const publicUser = u => ({ id: u.id, name: u.name, email: u.email, role: u.role, company: u.company, created_at: u.created_at });
+
+app.post('/api/auth/register', wrap((req, res) => {
+  const { name, email, password, company } = req.body;
+  if (!name || !email || !password || password.length < 8) return fail(res, 400, 'Name, email and a password of 8+ characters are required');
+  if (get('SELECT id FROM users WHERE email=?', email.toLowerCase())) return fail(res, 409, 'That email is already registered');
+  const r = run('INSERT INTO users (name,email,password_hash,role,company,created_at) VALUES (?,?,?,?,?,?)',
+    name, email.toLowerCase(), bcrypt.hashSync(password, 10), 'user', company || '', now()); // public sign-up is always "user"
+  const u = get('SELECT * FROM users WHERE id=?', r.lastInsertRowid);
+  res.json({ token: token(u), user: publicUser(u) });
+}));
+app.post('/api/auth/login', wrap((req, res) => {
+  const u = get('SELECT * FROM users WHERE email=?', (req.body.email || '').toLowerCase());
+  if (!u || !bcrypt.compareSync(req.body.password || '', u.password_hash)) return fail(res, 401, 'Email or password is incorrect');
+  res.json({ token: token(u), user: publicUser(u) });
+}));
+app.get('/api/me', auth, wrap((req, res) => res.json(publicUser(get('SELECT * FROM users WHERE id=?', req.user.id)))));
+app.patch('/api/me', auth, wrap((req, res) => {
+  const name = String(req.body.name || '').trim();
+  if (!name) return fail(res, 400, 'Name is required');
+  run('UPDATE users SET name=?, company=? WHERE id=?', name, String(req.body.company || '').trim(), req.user.id);
+  res.json(publicUser(get('SELECT * FROM users WHERE id=?', req.user.id)));
+}));
+
+app.listen(PORT, () => console.log(`Lion Logo API on http://localhost:${PORT}`));
